@@ -61,17 +61,14 @@ export interface AppHeaderBadge {
   items?: AppHeaderBadgeItem[];
   /** Width of the popover menu panel in pixels. */
   popoverWidth?: number;
+  /** Shows a loading indicator on the badge and disables interaction while true. */
+  isLoading?: boolean;
 }
 
 export interface AppHeaderBadgeItem {
   name: string;
   icon?: string;
-  /**
-   * Runs when the item is clicked. For items without child `items`, returning a promise keeps the
-   * menu open with a loading indicator on the item until the promise settles; otherwise the menu
-   * closes right away.
-   */
-  onClick?: () => void | Promise<unknown>;
+  onClick?: () => void;
   items?: AppHeaderBadgeItem[];
   popoverWidth?: number;
   'data-test-subj'?: string;

@@ -160,52 +160,63 @@ export const Badges: Story = {
   },
 };
 
-const runAfter = (ms: number, outcome: 'succeeds' | 'fails', name: string) => () =>
-  new Promise<void>((resolve, reject) =>
+const MenuActionsExample = () => {
+  const [isEnabled, setIsEnabled] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const runAsync = (outcome: 'succeeds' | 'fails') => {
+    setIsLoading(true);
     setTimeout(() => {
-      action(`${name}-${outcome}`)();
-      if (outcome === 'succeeds') resolve();
-      else reject(new Error(`${name} failed`));
-    }, ms)
+      action(`async-${outcome}`)();
+      if (outcome === 'succeeds') {
+        setIsEnabled((prev) => !prev);
+      }
+      setIsLoading(false);
+    }, 2000);
+  };
+
+  return (
+    <HeaderWithBadges
+      title="Detection rule"
+      badges={[
+        {
+          label: isEnabled ? 'Enabled' : 'Disabled',
+          color: isEnabled ? 'primary' : 'hollow',
+          isLoading,
+          items: [
+            { name: 'Sync action (closes now)', icon: 'bolt', onClick: action('sync-clicked') },
+            {
+              name: isEnabled ? 'Disable (succeeds in 2s)' : 'Enable (succeeds in 2s)',
+              icon: isEnabled ? 'pause' : 'play',
+              onClick: () => runAsync('succeeds'),
+            },
+            {
+              name: 'Async action (fails in 2s)',
+              icon: 'error',
+              onClick: () => runAsync('fails'),
+            },
+            {
+              name: 'Sub-menu (stays open)',
+              icon: 'list',
+              items: [{ name: 'Nested sync action', onClick: action('nested-clicked') }],
+            },
+            { name: 'Disabled action', icon: 'lock', disabled: true, onClick: action('never') },
+          ],
+        },
+      ]}
+    />
   );
+};
 
 export const MenuActions: Story = {
   name: 'Menu actions',
-  args: {
-    title: 'Detection rule',
-    badges: [
-      {
-        label: 'Enabled',
-        color: 'primary',
-        items: [
-          { name: 'Sync action (closes now)', icon: 'bolt', onClick: action('sync-clicked') },
-          {
-            name: 'Async action (succeeds in 2s)',
-            icon: 'check',
-            onClick: runAfter(2000, 'succeeds', 'async-success'),
-          },
-          {
-            name: 'Async action (fails in 2s)',
-            icon: 'error',
-            onClick: runAfter(2000, 'fails', 'async-failure'),
-          },
-          {
-            name: 'Sub-menu (stays open)',
-            icon: 'list',
-            items: [{ name: 'Nested sync action', onClick: action('nested-clicked') }],
-          },
-          { name: 'Disabled action', icon: 'lock', disabled: true, onClick: action('never') },
-        ],
-      },
-    ],
-  },
+  render: () => <MenuActionsExample />,
   parameters: {
     docs: {
       description: {
         story:
-          'Leaf items close the menu on click. When `onClick` returns a promise, the menu stays ' +
-          'open with a spinner on the item until the promise settles, then closes (success or failure). ' +
-          'Focus returns to the badge.',
+          'Leaf items close the menu immediately on click. Setting `isLoading` on the badge ' +
+          'shows a spinner on the badge and disables interaction while the action runs.',
       },
     },
   },

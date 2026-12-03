@@ -9,7 +9,7 @@
 
 import React from 'react';
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AppBadge } from './app_badge';
 import { APP_HEADER_TEST_SUBJECTS } from './test_subjects';
 
@@ -131,60 +131,46 @@ describe('AppBadge', () => {
     expect(screen.getByText('Read only')).toBeInTheDocument();
   });
 
-  describe('when a leaf onClick returns a promise', () => {
-    const renderWithPendingAction = () => {
-      let settle: { resolve: () => void; reject: (error: Error) => void } | undefined;
-      const onItemClick = jest.fn(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            settle = { resolve, reject };
-          })
-      );
+  describe('when isLoading is true', () => {
+    it('shows a loading spinner and ignores clicks on a menu badge without disabling focus', () => {
       render(
         <AppBadge
           badge={{
             label: 'Enabled',
-            items: [
-              { name: 'Disable', onClick: onItemClick },
-              { name: 'Duplicate', onClick: jest.fn() },
-            ],
+            isLoading: true,
+            items: [{ name: 'Disable', onClick: jest.fn() }],
           }}
         />
       );
-      return { onItemClick, getSettle: () => settle! };
-    };
 
-    const clickDisable = async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Click Enabled badge' }));
-      fireEvent.click(await screen.findByText('Disable'));
-    };
+      const badge = screen.getByRole('button', { name: 'Click Enabled badge' });
+      expect(badge).not.toBeDisabled();
+      expect(badge).toHaveAttribute('aria-disabled', 'true');
+      expect(badge).toHaveAttribute('aria-busy', 'true');
+      expect(badge.querySelector('[data-euiicon-type="BadgeLoadingSpinner"]')).toBeInTheDocument();
 
-    it('keeps the menu open with a loading item and disables the items while pending', async () => {
-      const { onItemClick } = renderWithPendingAction();
-      await clickDisable();
-
-      expect(onItemClick).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('progressbar')).toBeInTheDocument();
-      expect(screen.getByText('Disable').closest('button')).toBeDisabled();
-      expect(screen.getByText('Duplicate').closest('button')).toBeDisabled();
+      fireEvent.click(badge);
+      expect(screen.queryByText('Disable')).not.toBeInTheDocument();
     });
 
-    it('closes the menu when the promise resolves', async () => {
-      const { getSettle } = renderWithPendingAction();
-      await clickDisable();
+    it('does not call onClick on a clickable badge while loading', () => {
+      const onClick = jest.fn();
+      render(
+        <AppBadge
+          badge={{
+            label: 'Syncing',
+            isLoading: true,
+            onClick,
+            onClickAriaLabel: 'Sync now',
+          }}
+        />
+      );
 
-      await act(async () => getSettle().resolve());
-
-      await waitFor(() => expect(screen.queryByText('Disable')).not.toBeInTheDocument());
-    });
-
-    it('closes the menu when the promise rejects', async () => {
-      const { getSettle } = renderWithPendingAction();
-      await clickDisable();
-
-      await act(async () => getSettle().reject(new Error('request failed')));
-
-      await waitFor(() => expect(screen.queryByText('Disable')).not.toBeInTheDocument());
+      const badge = screen.getByRole('button', { name: 'Sync now' });
+      expect(badge).not.toBeDisabled();
+      expect(badge).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(badge);
+      expect(onClick).not.toHaveBeenCalled();
     });
   });
 });

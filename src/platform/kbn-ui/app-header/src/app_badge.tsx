@@ -19,11 +19,21 @@ import type { AppHeaderBadge, AppHeaderBadgeItem } from './types';
 import { asOptionalPlainText, asPlainText } from './as_plain_text';
 import { APP_HEADER_TEST_SUBJECTS } from './test_subjects';
 
-interface LeafActions {
-  /** Key of the leaf item whose async action is running, if any. */
-  pendingKey?: string;
-  runLeaf: (key: string, onClick: () => void | Promise<unknown>) => void;
-}
+const BadgeLoadingSpinner = ({
+  className,
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) => (
+  <span
+    className={className}
+    style={{ ...style, display: 'inline-flex', alignItems: 'center' }}
+    aria-hidden="true"
+  >
+    <EuiLoadingSpinner size="s" color={{ border: 'transparent', highlight: 'currentColor' }} />
+  </span>
+);
 
 /**
  * Recursively builds flat EuiContextMenu panels from nested badge menu items.
@@ -31,32 +41,35 @@ interface LeafActions {
 const buildPanels = (
   items: AppHeaderBadgeItem[],
   panelId: number,
-  leafActions: LeafActions,
+  onLeafClick: () => void,
   width?: number,
   title?: string
 ): EuiContextMenuPanelDescriptor[] => {
-  const { pendingKey, runLeaf } = leafActions;
   const panels: EuiContextMenuPanelDescriptor[] = [];
   let nextPanelId = panelId + 1;
 
-  const panelItems: EuiContextMenuPanelItemDescriptor[] = items.map((item, index) => {
+  const panelItems: EuiContextMenuPanelItemDescriptor[] = items.map((item) => {
     // Explicit fields only — do not spread the consumer item into EUI.
     const { items: childItems, popoverWidth: childWidth, onClick } = item;
     const name = asPlainText(item.name);
     const isLeaf = !childItems || childItems.length === 0;
-    // Position-based key: consumers often rebuild item objects on every render.
-    const key = `${panelId}.${index}`;
     const panelItem: EuiContextMenuPanelItemDescriptor = {
       name,
-      icon: pendingKey === key ? <EuiLoadingSpinner size="m" /> : item.icon,
-      onClick: isLeaf && onClick ? () => runLeaf(key, onClick) : onClick,
-      disabled: item.disabled || pendingKey !== undefined,
+      icon: item.icon,
+      onClick:
+        isLeaf && onClick
+          ? () => {
+              onLeafClick();
+              onClick();
+            }
+          : onClick,
+      disabled: item.disabled,
       toolTipContent: asOptionalPlainText(item.toolTipContent),
       'data-test-subj': item['data-test-subj'],
     };
     if (!isLeaf) {
       const childPanelId = nextPanelId;
-      const childPanels = buildPanels(childItems, childPanelId, leafActions, childWidth, name);
+      const childPanels = buildPanels(childItems, childPanelId, onLeafClick, childWidth, name);
       nextPanelId = childPanelId + childPanels.length;
       panels.push(...childPanels);
       return { ...panelItem, panel: childPanelId };
@@ -79,6 +92,10 @@ const useBadgeStyle = () => {
   return useMemo(() => {
     const badge = css`
       max-width: 200px;
+
+      &[aria-disabled='true'] {
+        cursor: default;
+      }
     `;
 
     return { badge };
@@ -92,28 +109,8 @@ export const AppBadge = ({ badge }: { badge: AppHeaderBadge }) => {
   const tooltip = asOptionalPlainText(badge.tooltip);
   const onClickAriaLabel = asOptionalPlainText(badge.onClickAriaLabel);
 
-  const [pendingKey, setPendingKey] = useState<string>();
-
   const closePopover = useCallback(() => setIsPopoverOpen(false), []);
   const togglePopover = useCallback(() => setIsPopoverOpen((open) => !open), []);
-
-  // A leaf action that returns a promise keeps the menu open, showing progress, until it settles.
-  const runLeaf = useCallback(
-    (key: string, onClick: () => void | Promise<unknown>) => {
-      const result = onClick();
-      if (!(result instanceof Promise)) {
-        closePopover();
-        return;
-      }
-      setPendingKey(key);
-      const settle = () => {
-        setPendingKey(undefined);
-        closePopover();
-      };
-      result.then(settle, settle);
-    },
-    [closePopover]
-  );
 
   if (badge?.renderCustomBadge) {
     // TODO: Remove custom JSX badge rendering once apps migrate custom badges to structured config.
@@ -121,8 +118,13 @@ export const AppBadge = ({ badge }: { badge: AppHeaderBadge }) => {
   }
 
   const hasItems = 'items' in badge && badge.items !== undefined;
+  const isLoading = Boolean(badge.isLoading);
   const isClickable = hasItems || badge.onClick !== undefined;
   const isTooltipOnly = Boolean(tooltip) && !isClickable;
+
+  if (isLoading && isPopoverOpen) {
+    setIsPopoverOpen(false);
+  }
 
   const badgeOnClickAriaLabel =
     onClickAriaLabel ??
@@ -132,6 +134,9 @@ export const AppBadge = ({ badge }: { badge: AppHeaderBadge }) => {
     });
 
   const handleBadgeClick = () => {
+    if (isLoading) {
+      return;
+    }
     if (hasItems) {
       togglePopover();
       return;
@@ -143,14 +148,22 @@ export const AppBadge = ({ badge }: { badge: AppHeaderBadge }) => {
     ? { onClick: handleBadgeClick, onClickAriaLabel: badgeOnClickAriaLabel }
     : {};
 
+  const badgeIconType = isLoading
+    ? BadgeLoadingSpinner
+    : hasItems
+    ? 'chevronSingleDown'
+    : undefined;
+
   const badgeComponent = (
     <EuiBadge
       {...interactionProps}
       color={badge?.color ?? 'hollow'}
       data-test-subj={badge?.['data-test-subj'] ?? APP_HEADER_TEST_SUBJECTS.badge}
       css={badgeStyle}
-      iconType={hasItems ? 'chevronSingleDown' : undefined}
-      iconSide={hasItems ? 'right' : undefined}
+      iconType={badgeIconType}
+      iconSide={badgeIconType ? 'right' : undefined}
+      aria-disabled={isClickable && isLoading ? true : undefined}
+      aria-busy={isLoading || undefined}
       tabIndex={isTooltipOnly ? 0 : undefined}
     >
       {label}
@@ -167,14 +180,14 @@ export const AppBadge = ({ badge }: { badge: AppHeaderBadge }) => {
     return (
       <EuiPopover
         button={wrappedBadge}
-        isOpen={isPopoverOpen}
+        isOpen={isPopoverOpen && !isLoading}
         closePopover={closePopover}
         panelPaddingSize="none"
         aria-label={label}
       >
         <EuiContextMenu
           initialPanelId={0}
-          panels={buildPanels(badge.items!, 0, { pendingKey, runLeaf }, badge.popoverWidth)}
+          panels={buildPanels(badge.items!, 0, closePopover, badge.popoverWidth)}
         />
       </EuiPopover>
     );
